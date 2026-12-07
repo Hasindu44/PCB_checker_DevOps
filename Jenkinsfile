@@ -14,7 +14,10 @@ pipeline {
             steps {
                 script {
                     // Each image is tagged with the short git commit ID, e.g. 6b332c1
-                    env.TAG = bat(returnStdout: true, script: '@git rev-parse --short HEAD').trim()
+                    // GIT_COMMIT is set by Jenkins' checkout, so this works even with JGit (no git program installed)
+                    env.TAG = env.GIT_COMMIT
+                        ? env.GIT_COMMIT.take(7)
+                        : sh(returnStdout: true, script: 'git rev-parse --short HEAD').trim()
                     echo "Image tag: ${env.TAG}"
                 }
             }
@@ -23,8 +26,8 @@ pipeline {
         stage('Backend tests') {
             steps {
                 dir('backend') {
-                    bat 'npm ci'
-                    bat 'npm test'
+                    sh 'npm ci'
+                    sh 'npm test'
                 }
             }
         }
@@ -32,17 +35,17 @@ pipeline {
         stage('Frontend build') {
             steps {
                 dir('frontend') {
-                    bat 'npm ci'
-                    bat 'npm run build'
+                    sh 'npm ci'
+                    sh 'npm run build'
                 }
             }
         }
 
         stage('Build Docker images') {
             steps {
-                bat 'docker build -t %DOCKERHUB_USER%/circuitguard-backend:%TAG% backend'
-                bat 'docker build -t %DOCKERHUB_USER%/circuitguard-frontend:%TAG% frontend'
-                bat 'docker build -t %DOCKERHUB_USER%/circuitguard-drc-engine:%TAG% backend-fastapi'
+                sh 'docker build -t $DOCKERHUB_USER/circuitguard-backend:$TAG backend'
+                sh 'docker build -t $DOCKERHUB_USER/circuitguard-frontend:$TAG frontend'
+                sh 'docker build -t $DOCKERHUB_USER/circuitguard-drc-engine:$TAG backend-fastapi'
             }
         }
 
@@ -50,10 +53,10 @@ pipeline {
             steps {
                 withCredentials([usernamePassword(credentialsId: 'dockerhub',
                         usernameVariable: 'DH_USER', passwordVariable: 'DH_TOKEN')]) {
-                    bat 'echo %DH_TOKEN%| docker login -u %DH_USER% --password-stdin'
-                    bat 'docker push %DOCKERHUB_USER%/circuitguard-backend:%TAG%'
-                    bat 'docker push %DOCKERHUB_USER%/circuitguard-frontend:%TAG%'
-                    bat 'docker push %DOCKERHUB_USER%/circuitguard-drc-engine:%TAG%'
+                    sh 'echo "$DH_TOKEN" | docker login -u "$DH_USER" --password-stdin'
+                    sh 'docker push $DOCKERHUB_USER/circuitguard-backend:$TAG'
+                    sh 'docker push $DOCKERHUB_USER/circuitguard-frontend:$TAG'
+                    sh 'docker push $DOCKERHUB_USER/circuitguard-drc-engine:$TAG'
                 }
             }
         }
@@ -65,7 +68,7 @@ pipeline {
                     string(credentialsId: 'circuitguard-db-password', variable: 'POSTGRES_PASSWORD'),
                     string(credentialsId: 'circuitguard-jwt-secret', variable: 'JWT_SECRET')
                 ]) {
-                    powershell '& ./k8s/deploy.ps1 -Tag $env:TAG'
+                    sh 'bash k8s/deploy.sh "$TAG"'
                 }
             }
         }
@@ -73,7 +76,7 @@ pipeline {
 
     post {
         always {
-            bat 'docker logout'
+            sh 'docker logout'
         }
     }
 }
