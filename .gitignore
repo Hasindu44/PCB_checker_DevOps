@@ -6,3 +6,12 @@
 .env
 *.pyc
 **/.venv*/
+
+# Terraform state and local settings (contain secrets / account details)
+**/.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+
+# Kubernetes cluster credentials
+*kubeconfig*

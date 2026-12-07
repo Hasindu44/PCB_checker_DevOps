@@ -1,0 +1,46 @@
+# FastAPI + KiCad DRC engine (internal only, reached by the backend).
+apiVersion: v1
+kind: Service
+metadata:
+  name: drc-engine
+  namespace: circuitguard
+spec:
+  selector:
+    app: drc-engine
+  ports:
+    - port: 8000
+      targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: drc-engine
+  namespace: circuitguard
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: drc-engine
+  template:
+    metadata:
+      labels:
+        app: drc-engine
+    spec:
+      containers:
+        - name: drc-engine
+          # IMAGE_TAG is replaced with the git commit ID by k8s/deploy.ps1
+          image: hasindu44/circuitguard-drc-engine:IMAGE_TAG
+          ports:
+            - containerPort: 8000
+          env:
+            - name: KICAD_CLI_PATH
+              value: kicad-cli
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi

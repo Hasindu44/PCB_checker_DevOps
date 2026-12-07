@@ -1,0 +1,3 @@
+# Copy this file to terraform.tfvars (which git ignores) and fill it in.
+subscription_id = "00000000-0000-0000-0000-000000000000"
+location        = "southeastasia"
