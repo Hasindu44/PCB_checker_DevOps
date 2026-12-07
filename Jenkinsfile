@@ -1,3 +1,13 @@
+// Works on both Linux (Ubuntu lab PC) and Windows Jenkins:
+// run() uses `sh` on Linux and `bat` on Windows.
+def run(String command) {
+    if (isUnix()) {
+        sh command
+    } else {
+        bat command
+    }
+}
+
 pipeline {
     agent any
 
@@ -13,11 +23,9 @@ pipeline {
         stage('Set image tag') {
             steps {
                 script {
-                    // Each image is tagged with the short git commit ID, e.g. 6b332c1
-                    // GIT_COMMIT is set by Jenkins' checkout, so this works even with JGit (no git program installed)
-                    env.TAG = env.GIT_COMMIT
-                        ? env.GIT_COMMIT.take(7)
-                        : sh(returnStdout: true, script: 'git rev-parse --short HEAD').trim()
+                    // Each image is tagged with the short git commit ID, e.g. 6b332c1.
+                    // GIT_COMMIT is set by Jenkins' checkout, so no git program is needed here.
+                    env.TAG = env.GIT_COMMIT.take(7)
                     echo "Image tag: ${env.TAG}"
                 }
             }
@@ -26,8 +34,10 @@ pipeline {
         stage('Backend tests') {
             steps {
                 dir('backend') {
-                    sh 'npm ci'
-                    sh 'npm test'
+                    script {
+                        run('npm ci')
+                        run('npm test')
+                    }
                 }
             }
         }
@@ -35,17 +45,21 @@ pipeline {
         stage('Frontend build') {
             steps {
                 dir('frontend') {
-                    sh 'npm ci'
-                    sh 'npm run build'
+                    script {
+                        run('npm ci')
+                        run('npm run build')
+                    }
                 }
             }
         }
 
         stage('Build Docker images') {
             steps {
-                sh 'docker build -t $DOCKERHUB_USER/circuitguard-backend:$TAG backend'
-                sh 'docker build -t $DOCKERHUB_USER/circuitguard-frontend:$TAG frontend'
-                sh 'docker build -t $DOCKERHUB_USER/circuitguard-drc-engine:$TAG backend-fastapi'
+                script {
+                    run("docker build -t ${env.DOCKERHUB_USER}/circuitguard-backend:${env.TAG} backend")
+                    run("docker build -t ${env.DOCKERHUB_USER}/circuitguard-frontend:${env.TAG} frontend")
+                    run("docker build -t ${env.DOCKERHUB_USER}/circuitguard-drc-engine:${env.TAG} backend-fastapi")
+                }
             }
         }
 
@@ -53,10 +67,17 @@ pipeline {
             steps {
                 withCredentials([usernamePassword(credentialsId: 'dockerhub',
                         usernameVariable: 'DH_USER', passwordVariable: 'DH_TOKEN')]) {
-                    sh 'echo "$DH_TOKEN" | docker login -u "$DH_USER" --password-stdin'
-                    sh 'docker push $DOCKERHUB_USER/circuitguard-backend:$TAG'
-                    sh 'docker push $DOCKERHUB_USER/circuitguard-frontend:$TAG'
-                    sh 'docker push $DOCKERHUB_USER/circuitguard-drc-engine:$TAG'
+                    script {
+                        // Single quotes: the shell reads the token, so it never appears in the Groovy code or logs.
+                        if (isUnix()) {
+                            sh 'echo "$DH_TOKEN" | docker login -u "$DH_USER" --password-stdin'
+                        } else {
+                            bat 'echo %DH_TOKEN%| docker login -u %DH_USER% --password-stdin'
+                        }
+                        run("docker push ${env.DOCKERHUB_USER}/circuitguard-backend:${env.TAG}")
+                        run("docker push ${env.DOCKERHUB_USER}/circuitguard-frontend:${env.TAG}")
+                        run("docker push ${env.DOCKERHUB_USER}/circuitguard-drc-engine:${env.TAG}")
+                    }
                 }
             }
         }
@@ -68,7 +89,13 @@ pipeline {
                     string(credentialsId: 'circuitguard-db-password', variable: 'POSTGRES_PASSWORD'),
                     string(credentialsId: 'circuitguard-jwt-secret', variable: 'JWT_SECRET')
                 ]) {
-                    sh 'bash k8s/deploy.sh "$TAG"'
+                    script {
+                        if (isUnix()) {
+                            sh 'bash k8s/deploy.sh "$TAG"'
+                        } else {
+                            powershell '& ./k8s/deploy.ps1 -Tag $env:TAG'
+                        }
+                    }
                 }
             }
         }
@@ -76,7 +103,9 @@ pipeline {
 
     post {
         always {
-            sh 'docker logout'
+            script {
+                run('docker logout')
+            }
         }
     }
 }
