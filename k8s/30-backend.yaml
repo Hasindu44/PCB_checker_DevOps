@@ -1,0 +1,68 @@
+# Node.js API (internal only; the frontend's nginx forwards /api/ to it).
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: circuitguard
+spec:
+  selector:
+    app: backend
+  ports:
+    - port: 3000
+      targetPort: 3000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: circuitguard
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      containers:
+        - name: backend
+          image: hasindu44/circuitguard-backend:IMAGE_TAG
+          ports:
+            - containerPort: 3000
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: PORT
+              value: "3000"
+            - name: DATABASE_SSL
+              value: "false"
+            # The site is served over plain HTTP for now, so cookies must not require HTTPS.
+            - name: COOKIE_SECURE
+              value: "false"
+            - name: FRONTEND_ORIGIN
+              value: http://localhost
+            - name: DRC_ENGINE_URL
+              value: http://drc-engine:8000
+            - name: DRC_ENGINE_TIMEOUT_MS
+              value: "180000"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: circuitguard-secrets
+                  key: DATABASE_URL
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: circuitguard-secrets
+                  key: JWT_SECRET
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
