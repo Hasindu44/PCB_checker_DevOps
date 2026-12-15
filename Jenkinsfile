@@ -8,6 +8,25 @@ def run(String command) {
     }
 }
 
+// Uses the Jenkins "NodeJS" plugin tool named node22 when it is configured (no Node install
+// needed on the machine). If it is not configured, falls back to the Node on the PATH.
+def withNode(Closure body) {
+    String nodeHome = null
+    try {
+        nodeHome = tool(name: 'node22', type: 'nodejs')
+    } catch (Exception e) {
+        echo 'NodeJS tool "node22" is not configured in Jenkins; using node from PATH.'
+    }
+    if (nodeHome) {
+        String binDir = isUnix() ? "${nodeHome}/bin" : nodeHome
+        withEnv(["PATH+NODE=${binDir}"]) {
+            body()
+        }
+    } else {
+        body()
+    }
+}
+
 pipeline {
     agent any
 
@@ -35,8 +54,10 @@ pipeline {
             steps {
                 dir('backend') {
                     script {
-                        run('npm ci')
-                        run('npm test')
+                        withNode {
+                            run('npm ci')
+                            run('npm test')
+                        }
                     }
                 }
             }
@@ -46,8 +67,10 @@ pipeline {
             steps {
                 dir('frontend') {
                     script {
-                        run('npm ci')
-                        run('npm run build')
+                        withNode {
+                            run('npm ci')
+                            run('npm run build')
+                        }
                     }
                 }
             }
